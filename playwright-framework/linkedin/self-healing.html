@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Self-healing locators</title><link rel="stylesheet" href="style.css">
+<style>body { gap: 22px; } h1 { font-size: 58px; } .sub { font-size: 25px; } pre { padding: 20px 26px; }</style></head>
+<body>
+  <div class="tag">PLAYWRIGHT + TYPESCRIPT FRAMEWORK</div>
+  <h1>Self-healing locators</h1>
+  <div class="sub">Tests keep running when a locator goes stale, and tell you exactly what to fix.</div>
+
+  <div class="steps">
+    <div class="step bad"><b>1 · PRIMARY</b><span>Dynamic ID</span><small>✗ not found</small></div>
+    <div class="arrow">→</div>
+    <div class="step good"><b>2 · BACKUP</b><span>Role + name</span><small>✓ exactly 1 match</small></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>3 · BACKUP</b><span>Exact text</span><small>&nbsp;</small></div>
+  </div>
+
+<pre><span class="c">// CommonMethods.heal (trimmed)</span>
+<span class="k">async</span> <span class="f">heal</span>(name, primary, ...backups): <span class="f">Promise</span>&lt;<span class="f">Locator</span>&gt; {
+  <span class="c">// Waits for the primary or a backup. Picks the first one that</span>
+  <span class="c">// matches exactly 1 visible element, so it never hits the wrong one</span>
+  <span class="k">const</span> { locator, healedBy } = <span class="k">await</span> <span class="f">resolveLocator</span>(name, primary, backups);
+
+  <span class="k">if</span> (healedBy) {  <span class="c">// a backup was needed, so the primary is stale</span>
+    <span class="k">const</span> record = { name, brokenLocator: <span class="f">String</span>(primary), healedBy: <span class="f">String</span>(healedBy) };
+    <span class="c">// 1. statement in the test report</span>
+    <span class="f">report</span>(testInfo, <span class="s">`SELF-HEALED ${name}: ${record.brokenLocator} did not match`</span>);
+    <span class="c">// 2. attachment that feeds healing-report.md</span>
+    <span class="k">await</span> testInfo.<span class="f">attach</span>(HEALING_ATTACHMENT, { body: JSON.<span class="f">stringify</span>(record) });
+  }
+  <span class="k">return</span> locator;  <span class="c">// the test carries on and passes</span>
+}</pre>
+
+<pre><span class="c">// PlaygroundPage.ts: how a page object uses it</span>
+<span class="k">return this</span>.common.<span class="f">heal</span>(
+  <span class="s">'PlaygroundPage.dynamicIdButton'</span>,
+  <span class="k">this</span>.page.<span class="f">locator</span>(<span class="s">'[id="24313100-…"]'</span>),
+  <span class="k">this</span>.page.<span class="f">getByRole</span>(<span class="s">'button'</span>, { name: <span class="s">'Button with Dynamic ID'</span>, exact: <span class="n">true</span> }),
+  <span class="k">this</span>.page.<span class="f">getByText</span>(<span class="s">'Button with Dynamic ID'</span>, { exact: <span class="n">true</span> }),
+);</pre>
+
+  <ul>
+    <li>Tries the primary locator first, then each backup in order</li>
+    <li>Healing is visible: every use is reported, so stale locators get fixed</li>
+  </ul>
+
+  <div class="foot"><span>Run-time fallback + report. No guessing, no AI at run time.</span><em>#Playwright #TestAutomation</em></div>
+</body></html>

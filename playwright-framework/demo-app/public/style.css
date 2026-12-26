@@ -1,0 +1,12 @@
+body { font-family: system-ui, sans-serif; margin: 0; color: #1f2933; }
+header { display: flex; gap: 16px; align-items: center; padding: 12px 24px; background: #eef2f6; }
+main { max-width: 640px; margin: 24px auto; padding: 0 16px; }
+label { display: block; margin-top: 12px; }
+input, select { padding: 8px; font-size: 1rem; }
+button { padding: 8px 14px; margin-top: 12px; font-size: 1rem; cursor: pointer; }
+ul { list-style: none; padding: 0; }
+li { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #d9e2ec; }
+li button { margin-top: 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #d9e2ec; }
+[role='alert'] { color: #b42318; }

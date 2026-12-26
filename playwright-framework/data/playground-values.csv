@@ -1,0 +1,23 @@
+key,value
+buttonNameStart,Play
+buttonNameEnd,wright
+sampleAppUser,tester
+sampleAppPassword,pwd
+sampleAppWrongPassword,not-the-password
+overlappedName,Asha
+promptAnswer,dogs
+uploadFileName,sample.txt
+uploadFileContent,Playwright upload test
+disabledInputText,Enabled at last
+autoWaitText,Typed after waiting
+cssUsername,css_user
+cssDeepShadowText,Inside three shadow roots
+language,Java
+languageStatus,Selected: Java (value: java)
+languagePatternStatus,Selected: Python (value: py)
+city,New York
+cityStatus,Selected: New York (value: nyc)
+productValue,v3.0-beta
+productStatus,Selected: Release 3.0 Beta (value: v3.0-beta)
+latitude,12.9716
+longitude,77.5946

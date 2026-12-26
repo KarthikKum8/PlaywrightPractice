@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopping mock: screens, APIs and business rules</title>
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#17302e;--mute:#56706d;--line:#cbd8d6;--acc:#0b6e69;--on:#fff;--tag:#ffd66b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1d1c;--card:#172a29;--ink:#e6f1ef;--mute:#9db8b4;--line:#2d4543;--acc:#5fd0c5;--on:#082422;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:20px}
+main{max-width:1040px;margin:auto}
+h1{font-size:1.6rem;margin:0 0 12px}h2{font-size:1.1rem;margin:0 0 10px}h3{font-size:.95rem;margin:14px 0 6px}
+button{font:inherit;cursor:pointer;border:1px solid var(--acc);background:var(--acc);color:var(--on);border-radius:6px;padding:7px 14px}
+button.alt{background:none;color:var(--acc)}
+button:disabled{opacity:.4;cursor:not-allowed}
+input,select{font:inherit;width:100%;padding:7px;margin:4px 0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.wrap{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:760px){.wrap{grid-template-columns:1fr}}
+.phone{background:var(--card);border:8px solid var(--ink);border-radius:28px;padding:16px;min-height:540px}
+.item{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.pic{font-size:30px;background:var(--tag);border-radius:8px;width:54px;height:54px;display:grid;place-items:center;flex:none}
+.item div:nth-child(2){flex:1}
+small{color:var(--mute)}
+.row{display:flex;justify-content:space-between;margin:3px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+code,pre{font-family:ui-monospace,monospace;font-size:.82rem}
+pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;max-height:200px;overflow:auto;white-space:pre-wrap}
+li{margin:3px 0}
+#msg{min-height:1.5em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Shopping mock</h1>
+<nav id="nav"></nav>
+<div class="wrap">
+<section class="phone" id="screen" aria-live="polite"></section>
+<section>
+<h2>API calls</h2><div class="scroll" id="apis"></div>
+<h2 style="margin-top:18px">Business rules</h2><ul id="rules"></ul>
+<h3>API request log</h3><pre id="log">No calls yet.</pre>
+</section>
+</div>
+</main>
+<script>
+const API='http://127.0.0.1:4174';
+const P=[
+ {id:'P1',e:'🎧',n:'Headphones'},
+ {id:'P2',e:'⌚',n:'Smart watch'},
+ {id:'P3',e:'🎒',n:'Backpack'},
+ {id:'P4',e:'👟',n:'Running shoes'}
+];
+const S=[
+{t:'1. Product list',a:[['GET','/api/v1/products','On screen load','200 [{id,name,price,stock}]'],['POST','/api/v1/cart/items','Add to cart: {productId, qty}','201 cart; 409 OUT_OF_STOCK or QTY_LIMIT']],r:['BR01: A product with stock 0 shows “Out of stock” and cannot be added.','BR02: Quantity per product is limited to the lower of 3 and available stock.']},
+{t:'2. Cart',a:[['GET','/api/v1/cart','On screen load','200 {items,subtotal,discount,shipping,total}'],['PATCH','/api/v1/cart/items/{id}','Change quantity: {qty}','200 cart; 409 QTY_LIMIT'],['DELETE','/api/v1/cart/items/{id}','Quantity reaches 0','204'],['POST','/api/v1/cart/coupon','Apply: {code}','200 cart; 422 INVALID_COUPON']],r:['BR03: Coupon SAVE10 gives 10% off a subtotal of ₹3,000 or more, up to ₹500.','BR04: Shipping is free when subtotal after discount is ₹2,000 or more; otherwise ₹99.','BR05: Checkout is disabled for an empty cart.']},
+{t:'3. Checkout',a:[['POST','/api/v1/orders','Place order: {name,address,pincode,payment}','201 {orderId,status}; 422 VALIDATION_ERROR']],r:['BR06: Name and address are required.','BR07: PIN code must be 6 digits and not start with 0.','BR08: Cash on delivery is allowed only for totals up to ₹5,000.']}];
+let cur=0,products=[],cart={},totalsState={subtotal:0,discount:0,shipping:0,total:0},note='',order='';
+const $=i=>document.getElementById(i),money=v=>'₹'+v.toLocaleString('en-IN');
+class ApiError extends Error{constructor(status,body){super(body&&body.error||'API request failed');this.status=status;this.code=body&&body.error}}
+function log(m,u,code,body){const l=$('log');if(l.textContent==='No calls yet.')l.textContent='';l.textContent=`${m} ${u} → ${code}${body?' '+JSON.stringify(body):''}\n`+l.textContent}
+async function api(method,path,body){
+ let response;
+ try{response=await fetch(API+path,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined})}
+ catch(error){log(method,path,'NETWORK ERROR',{message:String(error)});throw error}
+ const result=response.status===204?null:await response.json();
+ log(method,path,response.status,result);
+ if(!response.ok)throw new ApiError(response.status,result);
+ return result
+}
+function syncCart(data){cart={};for(const item of data.items)cart[item.productId]=item.qty;totalsState={subtotal:data.subtotal,discount:data.discount,shipping:data.shipping,total:data.total}}
+function errorMessage(error,action){
+ if(error instanceof ApiError&&error.code==='QTY_LIMIT')return 'Limit reached for this product.';
+ if(error instanceof ApiError&&error.code==='OUT_OF_STOCK')return 'This product is out of stock.';
+ if(error instanceof ApiError&&error.code==='INVALID_COUPON')return 'Use SAVE10 on ₹3,000 or more.';
+ if(action==='order'&&error instanceof ApiError&&error.code==='VALIDATION_ERROR'){
+  const name=$('nm').value.trim(),address=$('ad').value.trim(),pin=$('pin').value,pay=$('pay').value;
+  if(!name||!address)return 'Enter your name and address.';
+  if(!/^[1-9]\d{5}$/.test(pin))return 'Enter a valid 6-digit PIN code.';
+  if(pay==='COD'&&totalsState.total>5000)return 'Cash on delivery is limited to ₹5,000. Choose UPI or card.'
+ }
+ return error instanceof ApiError?`API error (${error.status}): ${error.code}`:'Could not connect to the shopping API server.'
+}
+async function qty(id,d){
+ const product=products.find(x=>x.id===id),current=cart[id]||0,next=current+d,path='/api/v1/cart/items';
+ try{
+  if(next<=0){await api('DELETE',`${path}/${id}`);syncCart(await api('GET','/api/v1/cart'));note=product.name+' removed.'}
+  else{
+   const data=await api(current?'PATCH':'POST',current?`${path}/${id}`:path,current?{qty:next}:{productId:id,qty:next});
+   syncCart(data);note=product.name+' quantity: '+next
+  }
+ }catch(error){note=errorMessage(error,'cart')}
+ draw()
+}
+async function apply(){
+ try{syncCart(await api('POST','/api/v1/cart/coupon',{code:$('code').value}));note='Coupon applied.'}
+ catch(error){note=errorMessage(error,'coupon')}
+ draw()
+}
+async function place(){
+ const name=$('nm').value.trim(),address=$('ad').value.trim(),pincode=$('pin').value,payment=$('pay').value;
+ try{
+  const result=await api('POST','/api/v1/orders',{name,address,pincode,payment});
+  order=result.orderId;cart={};totalsState={subtotal:0,discount:0,shipping:0,total:0};note='';
+  products=await api('GET','/api/v1/products')
+ }catch(error){note=errorMessage(error,'order')}
+ draw()
+}
+async function go(i){
+ cur=i;note='';if(i!==2)order='';
+ try{
+  if(i===0){const [catalog,cartData]=await Promise.all([api('GET','/api/v1/products'),api('GET','/api/v1/cart')]);products=catalog;syncCart(cartData)}
+  if(i===1)syncCart(await api('GET','/api/v1/cart'))
+ }catch(error){note=errorMessage(error,'load')}
+ draw()
+}
+function totals(){const c=totalsState;return[['Subtotal',c.subtotal],['Discount',-c.discount],['Shipping',c.shipping],['Total',c.total]].map(([k,v])=>`<div class="row"><span>${k}</span><b>${money(v)}</b></div>`).join('')}
+function draw(){
+ const s=S[cur],has=Object.keys(cart).length;
+ $('nav').innerHTML=S.map((x,i)=>`<button class="${i===cur?'':'alt'}" onclick="go(${i})" ${i===2&&!has&&!order?'disabled':''}>${x.t}</button>`).join('');
+ let h=`<h2>${s.t.slice(3)}</h2>`;
+ if(cur===0)h+=products.map(p=>{const icon=P.find(x=>x.id===p.id)?.e||'🛍️';return `<div class="item"><span class="pic">${icon}</span><div>${p.name}<br><small>${money(p.price)}, stock ${p.stock}</small></div><button onclick="qty('${p.id}',1)" ${p.stock?'':'disabled'}>${p.stock?'Add':'Out of stock'}</button></div>`}).join('')+`<p><button class="alt" onclick="go(1)">View cart</button></p>`;
+ if(cur===1)h+=(has?products.filter(p=>cart[p.id]).map(p=>{const icon=P.find(x=>x.id===p.id)?.e||'🛍️';return `<div class="item"><span class="pic">${icon}</span><div>${p.name}<br><small>${money(p.price)} × ${cart[p.id]}</small></div><button class="alt" aria-label="Decrease" onclick="qty('${p.id}',-1)">−</button><button class="alt" aria-label="Increase" onclick="qty('${p.id}',1)">+</button></div>`}).join(''):'<p>Your cart is empty. Add a product from the list.</p>')+`<input id="code" placeholder="Coupon code" aria-label="Coupon code"><button class="alt" onclick="apply()">Apply coupon</button>${totals()}<p><button onclick="go(2)" ${has?'':'disabled'}>Checkout</button></p>`;
+ if(cur===2)h+=order?`<p>Order ${order} is confirmed.</p><button onclick="go(0)">Continue shopping</button>`:`<input id="nm" placeholder="Full name" aria-label="Full name"><input id="ad" placeholder="Address" aria-label="Address"><input id="pin" placeholder="PIN code" aria-label="PIN code" maxlength="6"><select id="pay" aria-label="Payment"><option>UPI</option><option>Card</option><option value="COD">Cash on delivery</option></select>${totals()}<p><button onclick="place()">Place order</button></p>`;
+ $('screen').innerHTML=h+`<p id="msg">${note}</p>`;
+ $('apis').innerHTML='<table><tr><th>Call</th><th>Trigger and request</th><th>Response</th></tr>'+s.a.map(a=>`<tr><td><code>${a[0]} ${API}${a[1]}</code></td><td>${a[2]}</td><td>${a[3]}</td></tr>`).join('')+'</table>';
+ $('rules').innerHTML=s.r.map(r=>`<li>${r}</li>`).join('');
+}
+go(0);
+</script>
+</body>
+</html>

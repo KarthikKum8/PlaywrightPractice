@@ -1,0 +1,6 @@
+testId,description,username,password,expectedResult,expectedMessage
+LOGIN-01,valid user can log in,demo_user,demo_pass,success,
+LOGIN-02,wrong password is rejected,demo_user,wrong_pass,error,Username and password do not match
+LOGIN-03,locked account is rejected,locked_user,demo_pass,error,This account has been locked
+LOGIN-04,username is mandatory,,demo_pass,error,Username is required
+LOGIN-05,password is mandatory,demo_user,,error,Password is required

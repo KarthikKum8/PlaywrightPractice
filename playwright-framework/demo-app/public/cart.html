@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Demo Shop - Cart</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <a href="products.html">Back to products</a>
+    </header>
+    <main>
+      <h1>Your cart</h1>
+      <table>
+        <thead>
+          <tr><th>Product</th><th>Price</th><th>Action</th></tr>
+        </thead>
+        <tbody id="cart-rows"></tbody>
+      </table>
+      <p>Total: <strong data-testid="cart-total">$0.00</strong></p>
+      <button id="clear-cart">Clear cart</button>
+      <button id="checkout">Checkout</button>
+      <p id="confirmation" role="status" hidden>Thank you! Your order has been placed.</p>
+      <p><a href="receipt-template.txt" download="receipt.txt">Download receipt</a></p>
+    </main>
+    <script src="app.js"></script>
+    <script>initCartPage();</script>
+  </body>
+</html>

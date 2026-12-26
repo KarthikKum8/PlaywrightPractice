@@ -1,0 +1,4 @@
+testId,description,products,expectedCount,expectedTotal
+CART-01,single product,Backpack,1,$29.99
+CART-02,two products,Backpack;Bike Light,2,$39.98
+CART-03,all products,Backpack;Bike Light;Fleece Jacket;T-Shirt,4,$105.96

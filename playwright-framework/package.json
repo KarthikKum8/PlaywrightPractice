@@ -1,0 +1,28 @@
+{
+  "name": "playwright-framework",
+  "version": "1.0.0",
+  "description": "Playwright + TypeScript UI test framework with page objects, CSV data and Playwright agents",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "test:debug": "playwright test --debug",
+    "test:smoke": "playwright test --grep @smoke",
+    "report": "playwright show-report",
+    "codegen": "playwright codegen",
+    "typecheck": "tsc",
+    "test:flaky": "playwright test --shuffle --repeat-each=3 --fail-on-flaky-tests",
+    "test:flaky-demo": "playwright test --project=flaky-demo --repeat-each=5"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.6",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^18.0.9",
+    "typescript": "^7.0.2"
+  }
+}

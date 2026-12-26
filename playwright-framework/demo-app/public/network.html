@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Demo Shop - Network Mocking</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Network Mocking</h1>
+      <button id="load-products" type="button">Load products</button>
+      <p role="alert" hidden></p>
+      <ul aria-label="Products" id="products"></ul>
+    </main>
+    <script>
+      document.getElementById('load-products').addEventListener('click', async () => {
+        const error = document.querySelector('[role="alert"]');
+        const products = document.getElementById('products');
+        error.hidden = true;
+        products.replaceChildren();
+
+        const response = await fetch('/api/products');
+        if (!response.ok) {
+          error.textContent = `Could not load products (${response.status}).`;
+          error.hidden = false;
+          return;
+        }
+
+        const items = await response.json();
+        for (const product of items) {
+          const item = document.createElement('li');
+          item.textContent = `${product.name} - $${product.price}`;
+          products.append(item);
+        }
+      });
+    </script>
+  </body>
+</html>

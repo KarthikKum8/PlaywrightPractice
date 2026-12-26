@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Demo Shop - Products</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <a href="cart.html">Cart (<span data-testid="cart-count">0</span>)</a>
+      <a href="help.html" target="_blank">Help</a>
+      <button id="logout">Log out</button>
+    </header>
+    <main>
+      <h1>Products</h1>
+      <label for="sort">Sort by</label>
+      <select id="sort">
+        <option value="name">Name (A to Z)</option>
+        <option value="price-low">Price (low to high)</option>
+        <option value="price-high">Price (high to low)</option>
+      </select>
+      <ul id="products" aria-label="Products"></ul>
+    </main>
+    <script src="app.js"></script>
+    <script>initProductsPage();</script>
+  </body>
+</html>

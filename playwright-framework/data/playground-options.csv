@@ -1,0 +1,30 @@
+testId,option,path,heading
+PG-01,Dynamic ID,/dynamicid,Dynamic ID
+PG-02,Class Attribute,/classattr,Class Attribute
+PG-03,Hidden Layers,/hiddenlayers,Hidden Layers
+PG-04,Load Delay,/loaddelay,Load Delays
+PG-05,AJAX Data,/ajax,AJAX Data
+PG-06,Client Side Delay,/clientdelay,Client Side Delay
+PG-07,Click,/click,Click
+PG-08,Text Input,/textinput,Text Input
+PG-09,Scrollbars,/scrollbars,Scrollbars
+PG-10,Dynamic Table,/dynamictable,Dynamic Table
+PG-11,Verify Text,/verifytext,Verify Text
+PG-12,Progress Bar,/progressbar,Progress Bar
+PG-13,Visibility,/visibility,Visibility
+PG-14,Sample App,/sampleapp,Sample App
+PG-15,Mouse Over,/mouseover,Mouse Over
+PG-16,Non-Breaking Space,/nbsp,Non-Breaking Space
+PG-17,Overlapped Element,/overlapped,Overlapped Element
+PG-18,Shadow DOM,/shadowdom,Shadow DOM
+PG-19,Alerts,/alerts,Alerts
+PG-20,File Upload,/upload,File Upload
+PG-21,Animated Button,/animation,Animated Button
+PG-22,Disabled Input,/disabledinput,Disabled Input
+PG-23,Auto Wait,/autowait,Auto Wait
+PG-24,Frames,/frames,Frames
+PG-25,Geo Location,/geolocation,Geo Location
+PG-26,Clear Input,/clearinput,Clear Input
+PG-27,Scroll to Click,/scrolltoclick,Scroll to Click
+PG-28,CSS Selectors,/cssselectors,CSS Selectors
+PG-29,Select,/select,Select

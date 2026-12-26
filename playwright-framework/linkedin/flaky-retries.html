@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Flaky test retries</title><link rel="stylesheet" href="style.css"></head>
+<body>
+  <div class="tag">PLAYWRIGHT + TYPESCRIPT FRAMEWORK</div>
+  <h1>Flaky test retries</h1>
+  <div class="sub">Retry a test up to 10 times, only where you ask for it, and see which tests were flaky.</div>
+
+  <div class="steps">
+    <div class="step good"><b>PASSED</b><span>Worked first time</span></div>
+    <div class="step warn"><b>FLAKY</b><span>Failed, then passed on retry</span></div>
+    <div class="step bad"><b>FAILED</b><span>Failed every attempt</span></div>
+  </div>
+
+<pre><span class="c">// playwright.config.ts</span>
+retries: <span class="n">1</span>,                  <span class="c">// default for all tests</span>
+retryStrategy: <span class="s">'isolated'</span>,   <span class="c">// retries run after the others</span>
+failOnFlakyTests: !!process.env.CI,
+
+projects: [{
+  name: <span class="s">'flaky-demo'</span>,
+  testDir: <span class="s">'./flaky-demo'</span>,
+  <span class="k">default</span>: <span class="n">false</span>,   <span class="c">// runs only when asked for by name</span>
+  retries: <span class="n">10</span>,      <span class="c">// up to 11 attempts, this project only</span>
+}]</pre>
+
+<pre><span class="c">// flaky-demo.spec.ts</span>
+<span class="f">test</span>(<span class="s">'FLAKY-01: Gallery link is shown'</span>, <span class="k">async</span> ({ flakyDemoPage }) =&gt; {
+  <span class="k">await</span> flakyDemoPage.<span class="f">open</span>();
+  <span class="k">await</span> <span class="f">expect</span>(flakyDemoPage.galleryLink).<span class="f">toBeVisible</span>();
+});</pre>
+
+  <ul>
+    <li>Built into Playwright: one setting, per project or per test</li>
+    <li>Each retry is a whole new run with a fresh browser</li>
+    <li>Flaky tests are labelled, not hidden, and CI can fail on them</li>
+  </ul>
+
+  <div class="foot"><span>Demo page shows the link on about 5 of 12 loads</span><em>#Playwright #TestAutomation</em></div>
+</body></html>

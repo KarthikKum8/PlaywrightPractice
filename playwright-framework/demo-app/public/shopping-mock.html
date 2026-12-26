@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopping mock: screens, APIs and business rules</title>
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#17302e;--mute:#56706d;--line:#cbd8d6;--acc:#0b6e69;--on:#fff;--tag:#ffd66b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1d1c;--card:#172a29;--ink:#e6f1ef;--mute:#9db8b4;--line:#2d4543;--acc:#5fd0c5;--on:#082422;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:20px}
+main{max-width:1040px;margin:auto}
+h1{font-size:1.6rem;margin:0 0 12px}h2{font-size:1.1rem;margin:0 0 10px}h3{font-size:.95rem;margin:14px 0 6px}
+button{font:inherit;cursor:pointer;border:1px solid var(--acc);background:var(--acc);color:var(--on);border-radius:6px;padding:7px 14px}
+button.alt{background:none;color:var(--acc)}
+button:disabled{opacity:.4;cursor:not-allowed}
+input,select{font:inherit;width:100%;padding:7px;margin:4px 0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.wrap{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:760px){.wrap{grid-template-columns:1fr}}
+.phone{background:var(--card);border:8px solid var(--ink);border-radius:28px;padding:16px;min-height:540px}
+.item{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.pic{font-size:30px;background:var(--tag);border-radius:8px;width:54px;height:54px;display:grid;place-items:center;flex:none}
+.item div:nth-child(2){flex:1}
+small{color:var(--mute)}
+.row{display:flex;justify-content:space-between;margin:3px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+code,pre{font-family:ui-monospace,monospace;font-size:.82rem}
+pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;max-height:200px;overflow:auto;white-space:pre-wrap}
+li{margin:3px 0}
+#msg{min-height:1.5em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Shopping mock</h1>
+<nav id="nav"></nav>
+<div class="wrap">
+<section class="phone" id="screen" aria-live="polite"></section>
+<section>
+<h2>API calls</h2><div class="scroll" id="apis"></div>
+<h2 style="margin-top:18px">Business rules</h2><ul id="rules"></ul>
+<h3>Mock request log</h3><pre id="log">No calls yet.</pre>
+</section>
+</div>
+</main>
+<script>
+const P=[{id:'P1',e:'🎧',n:'Headphones',p:1999,s:5},{id:'P2',e:'⌚',n:'Smart watch',p:3499,s:2},{id:'P3',e:'🎒',n:'Backpack',p:899,s:10},{id:'P4',e:'👟',n:'Running shoes',p:2499,s:0}];
+const S=[
+{t:'1. Product list',a:[['GET','/api/v1/products','On screen load','200 [{id,name,price,stock}]'],['POST','/api/v1/cart/items','Add to cart: {productId, qty}','201 cart; 409 OUT_OF_STOCK or QTY_LIMIT']],r:['BR01: A product with stock 0 shows “Out of stock” and cannot be added.','BR02: Quantity per product is limited to the lower of 3 and available stock.']},
+{t:'2. Cart',a:[['GET','/api/v1/cart','On screen load','200 {items,subtotal,discount,shipping,total}'],['PATCH','/api/v1/cart/items/{id}','Change quantity: {qty}','200 cart; 409 QTY_LIMIT'],['DELETE','/api/v1/cart/items/{id}','Quantity reaches 0','204'],['POST','/api/v1/cart/coupon','Apply: {code}','200 cart; 422 INVALID_COUPON']],r:['BR03: Coupon SAVE10 gives 10% off a subtotal of ₹3,000 or more, up to ₹500.','BR04: Shipping is free when subtotal after discount is ₹2,000 or more; otherwise ₹99.','BR05: Checkout is disabled for an empty cart.']},
+{t:'3. Checkout',a:[['POST','/api/v1/orders','Place order: {address,pincode,payment}','201 {orderId,status}; 422 VALIDATION_ERROR']],r:['BR06: Name and address are required.','BR07: PIN code must be 6 digits and not start with 0.','BR08: Cash on delivery is allowed only for totals up to ₹5,000.']}];
+let cur=0,cart={},coupon=false,note='',order='';
+const $=i=>document.getElementById(i),money=v=>'₹'+v.toLocaleString('en-IN');
+function log(m,u,code,body){const l=$('log');if(l.textContent==='No calls yet.')l.textContent='';l.textContent=`${m} ${u} → ${code}${body?' '+JSON.stringify(body):''}\n`+l.textContent}
+function calc(){const sub=P.reduce((t,p)=>t+p.p*(cart[p.id]||0),0);if(sub<3000)coupon=false;const dis=coupon?Math.min(Math.round(sub*.1),500):0;const ship=!sub||sub-dis>=2000?0:99;return{sub,dis,ship,total:sub-dis+ship}}
+function qty(id,d){const p=P.find(x=>x.id===id),q=(cart[id]||0)+d,u='/api/v1/cart/items'+(cur?'/'+id:'');
+ if(q>Math.min(3,p.s)){note='Limit reached for '+p.n+'.';log(cur?'PATCH':'POST',u,409,{error:'QTY_LIMIT'})}
+ else if(q<=0){delete cart[id];note=p.n+' removed.';log('DELETE',u,204)}
+ else{cart[id]=q;note=p.n+' quantity: '+q;log(cur?'PATCH':'POST',u,cur?200:201,{productId:id,qty:q})}
+ draw()}
+function apply(){const ok=$('code').value.trim().toUpperCase()==='SAVE10'&&calc().sub>=3000;coupon=ok;note=ok?'Coupon applied.':'Use SAVE10 on ₹3,000 or more.';log('POST','/api/v1/cart/coupon',ok?200:422,ok?null:{error:'INVALID_COUPON'});draw()}
+function place(){const n=$('nm').value.trim(),a=$('ad').value.trim(),pin=$('pin').value,pay=$('pay').value,t=calc().total;
+ let err=!n||!a?'Enter your name and address.':!/^[1-9]\d{5}$/.test(pin)?'Enter a valid 6-digit PIN code.':pay==='COD'&&t>5000?'Cash on delivery is limited to ₹5,000. Choose UPI or card.':'';
+ if(err){$('msg').textContent=err;log('POST','/api/v1/orders',422,{error:'VALIDATION_ERROR'});return}
+ order='ORD-1001';log('POST','/api/v1/orders',201,{orderId:order,status:'CONFIRMED'});cart={};coupon=false;note='';draw()}
+function go(i){cur=i;note='';order='';if(i===0)log('GET','/api/v1/products',200);if(i===1)log('GET','/api/v1/cart',200);draw()}
+function totals(){const c=calc();return[['Subtotal',c.sub],['Discount',-c.dis],['Shipping',c.ship],['Total',c.total]].map(([k,v])=>`<div class="row"><span>${k}</span><b>${money(v)}</b></div>`).join('')}
+function draw(){
+ const s=S[cur],has=Object.keys(cart).length;
+ $('nav').innerHTML=S.map((x,i)=>`<button class="${i===cur?'':'alt'}" onclick="go(${i})" ${i===2&&!has&&!order?'disabled':''}>${x.t}</button>`).join('');
+ let h=`<h2>${s.t.slice(3)}</h2>`;
+ if(cur===0)h+=P.map(p=>`<div class="item"><span class="pic">${p.e}</span><div>${p.n}<br><small>${money(p.p)}, stock ${p.s}</small></div><button onclick="qty('${p.id}',1)" ${p.s?'':'disabled'}>${p.s?'Add':'Out of stock'}</button></div>`).join('')+`<p><button class="alt" onclick="go(1)">View cart</button></p>`;
+ if(cur===1)h+=(has?P.filter(p=>cart[p.id]).map(p=>`<div class="item"><span class="pic">${p.e}</span><div>${p.n}<br><small>${money(p.p)} × ${cart[p.id]}</small></div><button class="alt" aria-label="Decrease" onclick="qty('${p.id}',-1)">−</button><button class="alt" aria-label="Increase" onclick="qty('${p.id}',1)">+</button></div>`).join(''):'<p>Your cart is empty. Add a product from the list.</p>')+`<input id="code" placeholder="Coupon code" aria-label="Coupon code"><button class="alt" onclick="apply()">Apply coupon</button>${totals()}<p><button onclick="go(2)" ${has?'':'disabled'}>Checkout</button></p>`;
+ if(cur===2)h+=order?`<p>Order ${order} is confirmed.</p><button onclick="go(0)">Continue shopping</button>`:`<input id="nm" placeholder="Full name" aria-label="Full name"><input id="ad" placeholder="Address" aria-label="Address"><input id="pin" placeholder="PIN code" aria-label="PIN code" maxlength="6"><select id="pay" aria-label="Payment"><option>UPI</option><option>Card</option><option value="COD">Cash on delivery</option></select>${totals()}<p><button onclick="place()">Place order</button></p>`;
+ $('screen').innerHTML=h+`<p id="msg">${note}</p>`;
+ $('apis').innerHTML='<table><tr><th>Call</th><th>Trigger and request</th><th>Response</th></tr>'+s.a.map(a=>`<tr><td><code>${a[0]} ${a[1]}</code></td><td>${a[2]}</td><td>${a[3]}</td></tr>`).join('')+'</table>';
+ $('rules').innerHTML=s.r.map(r=>`<li>${r}</li>`).join('');
+}
+go(0);
+</script>
+</body>
+</html>
