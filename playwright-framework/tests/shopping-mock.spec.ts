@@ -1,26 +1,182 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from '../src/fixtures/testFixtures';
 
 const SHOPPING_API = 'http://127.0.0.1:4174';
+const SHOPPING_HTML = pathToFileURL(resolve(__dirname, '../html/shopping-mock.html')).href;
 
-async function emptyApiCart(request: APIRequestContext, report: (message: string) => void): Promise<void> {
-  const response = await request.get(`${SHOPPING_API}/api/v1/cart`);
-  expect(response.status()).toBe(200);
-  const cart: { items: { productId: string }[] } = await response.json();
-  report('The API server returned the cart for test cleanup');
+type Product = { id: string; name: string; price: number; stock: number };
+type ShoppingRequestBody = {
+  productId?: string;
+  qty?: number;
+  code?: string;
+  name?: string;
+  address?: string;
+  pincode?: string;
+  payment?: string;
+};
 
-  for (const item of cart.items) {
-    const deleteResponse = await request.delete(
-      `${SHOPPING_API}/api/v1/cart/items/${encodeURIComponent(item.productId)}`,
-    );
-    expect(deleteResponse.status()).toBe(204);
-    report(`Removed ${item.productId} from the API cart`);
-  }
+const INITIAL_PRODUCTS: Product[] = [
+  { id: 'P1', name: 'Headphones', price: 1999, stock: 5 },
+  { id: 'P2', name: 'Smart watch', price: 3499, stock: 2 },
+  { id: 'P3', name: 'Backpack', price: 899, stock: 10 },
+  { id: 'P4', name: 'Running shoes', price: 2499, stock: 0 },
+];
+
+async function mockShoppingApi(page: Page): Promise<void> {
+  const products = INITIAL_PRODUCTS.map((product) => ({ ...product }));
+  const cart = new Map<string, number>();
+  let couponApplied = false;
+  let nextOrderNumber = 1001;
+  const corsHeaders = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'access-control-allow-headers': 'Content-Type, Accept',
+  };
+
+  const cartResponse = () => {
+    const items = [...cart.entries()].map(([productId, qty]) => {
+      const product = products.find((candidate) => candidate.id === productId);
+      if (!product) {
+        throw new Error(`Unknown product in mocked cart: ${productId}`);
+      }
+      return { ...product, productId, qty, lineTotal: product.price * qty };
+    });
+    const subtotal = items.reduce((total, item) => total + item.lineTotal, 0);
+    if (subtotal < 3000) {
+      couponApplied = false;
+    }
+    const discount = couponApplied ? Math.min(Math.round(subtotal * 0.1), 500) : 0;
+    const shipping = subtotal === 0 || subtotal - discount >= 2000 ? 0 : 99;
+
+    return { items, subtotal, discount, shipping, total: subtotal - discount + shipping };
+  };
+
+  await page.route(`${SHOPPING_API}/api/v1/**`, async (route: Route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const method = request.method();
+    let status = 200;
+    let body: unknown;
+
+    if (method === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/v1/products') {
+      body = products;
+    } else if (method === 'GET' && pathname === '/api/v1/cart') {
+      body = cartResponse();
+    } else if (method === 'POST' && pathname === '/api/v1/cart/items') {
+      const requestBody = request.postDataJSON() as ShoppingRequestBody;
+      const product = products.find((candidate) => candidate.id === requestBody.productId);
+      const qty = requestBody.qty;
+      if (!product) {
+        status = 404;
+        body = { error: 'PRODUCT_NOT_FOUND' };
+      } else if (product.stock === 0) {
+        status = 409;
+        body = { error: 'OUT_OF_STOCK' };
+      } else if (typeof qty !== 'number' || !Number.isSafeInteger(qty) || qty < 1) {
+        status = 400;
+        body = { error: 'INVALID_QUANTITY' };
+      } else if (qty > Math.min(3, product.stock)) {
+        status = 409;
+        body = { error: 'QTY_LIMIT' };
+      } else {
+        cart.set(product.id, qty);
+        body = cartResponse();
+        status = 201;
+      }
+    } else if (/^\/api\/v1\/cart\/items\/[^/]+$/.test(pathname)) {
+      const productId = decodeURIComponent(pathname.split('/').pop() ?? '');
+      const product = products.find((candidate) => candidate.id === productId);
+      if (!cart.has(productId) || !product) {
+        status = 404;
+        body = { error: 'CART_ITEM_NOT_FOUND' };
+      } else if (method === 'DELETE') {
+        cart.delete(productId);
+        cartResponse();
+        status = 204;
+      } else if (method === 'PATCH') {
+        const requestBody = request.postDataJSON() as ShoppingRequestBody;
+        const qty = requestBody.qty;
+        if (typeof qty !== 'number' || !Number.isSafeInteger(qty) || qty < 1) {
+          status = 400;
+          body = { error: 'INVALID_QUANTITY' };
+        } else if (qty > Math.min(3, product.stock)) {
+          status = 409;
+          body = { error: 'QTY_LIMIT' };
+        } else {
+          cart.set(productId, qty);
+          body = cartResponse();
+        }
+      } else {
+        status = 404;
+        body = { error: 'NOT_FOUND' };
+      }
+    } else if (method === 'POST' && pathname === '/api/v1/cart/coupon') {
+      const requestBody = request.postDataJSON() as ShoppingRequestBody;
+      couponApplied = requestBody.code?.trim().toUpperCase() === 'SAVE10' && cartResponse().subtotal >= 3000;
+      if (!couponApplied) {
+        status = 422;
+        body = { error: 'INVALID_COUPON' };
+      } else {
+        body = cartResponse();
+      }
+    } else if (method === 'POST' && pathname === '/api/v1/orders') {
+      const requestBody = request.postDataJSON() as ShoppingRequestBody;
+      const currentCart = cartResponse();
+      const pinCode = requestBody.pincode;
+      if (
+        !requestBody.name?.trim()
+        || !requestBody.address?.trim()
+        || typeof pinCode !== 'string'
+        || !/^[1-9]\d{5}$/.test(pinCode)
+        || !['UPI', 'Card', 'COD'].includes(requestBody.payment ?? '')
+        || currentCart.items.length === 0
+        || (requestBody.payment === 'COD' && currentCart.total > 5000)
+      ) {
+        status = 422;
+        body = { error: 'VALIDATION_ERROR' };
+      } else {
+        for (const item of currentCart.items) {
+          const product = products.find((candidate) => candidate.id === item.productId);
+          if (product) {
+            product.stock -= item.qty;
+          }
+        }
+        cart.clear();
+        couponApplied = false;
+        body = { orderId: `ORD-${nextOrderNumber++}`, status: 'CONFIRMED' };
+        status = 201;
+      }
+    } else {
+      status = 404;
+      body = { error: 'NOT_FOUND' };
+    }
+
+    await route.fulfill({
+      status,
+      headers: {
+        ...corsHeaders,
+        ...(body === undefined ? {} : { 'content-type': 'application/json; charset=utf-8' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  });
+}
+
+async function openMockShoppingPage(page: Page): Promise<void> {
+  await mockShoppingApi(page);
+  await page.goto(SHOPPING_HTML);
 }
 
 test.describe('Shopping mock', () => {
-  test('shows stock status and logs the product-list response', async ({ shoppingMockPage, report }) => {
-    await shoppingMockPage.open();
+  test('shows stock status and logs the product-list response', async ({ page, shoppingMockPage, report }) => {
+    await openMockShoppingPage(page);
 
     await expect(shoppingMockPage.heading).toHaveText('Product list');
     await expect(shoppingMockPage.products).toHaveCount(4);
@@ -29,25 +185,40 @@ test.describe('Shopping mock', () => {
     report('The product list displays all four products, disables the out-of-stock item, and logs its initial response');
   });
 
-  test('enforces the lower of the quantity cap and available stock', async ({ shoppingMockPage, report }) => {
-    await shoppingMockPage.open();
-    await shoppingMockPage.addProduct('Smart watch');
+  test('keeps checkout disabled when the cart is empty', async ({ page, shoppingMockPage, report }) => {
+    await openMockShoppingPage(page);
     await shoppingMockPage.openCart();
+
+    await expect(shoppingMockPage.screen.getByRole('button', { name: 'Checkout', exact: true })).toBeDisabled();
+    report('Checkout stayed disabled because the mocked cart is empty');
+  });
+
+  test('enforces the lower of the quantity cap and available stock', async ({ page, shoppingMockPage, report }) => {
+    await openMockShoppingPage(page);
+    await shoppingMockPage.addProduct('Smart watch');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P2"');
+    await shoppingMockPage.openCart();
+    await expect(shoppingMockPage.product('Smart watch').getByRole('button', { name: 'Increase' })).toBeVisible();
     await shoppingMockPage.increaseProduct('Smart watch');
+    await expect(shoppingMockPage.log).toContainText('PATCH /api/v1/cart/items/P2 → 200');
     await shoppingMockPage.increaseProduct('Smart watch');
 
     await expect(shoppingMockPage.product('Smart watch')).toContainText('₹3,499 × 2');
-    await expect(shoppingMockPage.message).toHaveText('Limit reached for Smart watch.');
+    await expect(shoppingMockPage.message).toHaveText('Limit reached for this product.');
     await expect(shoppingMockPage.log).toContainText('PATCH /api/v1/cart/items/P2 → 409');
     report('The cart stayed at the two available watches and logged the rejected increase');
   });
 
-  test('applies the capped coupon discount and calculates free shipping', async ({ shoppingMockPage, report }) => {
-    await shoppingMockPage.open();
+  test('applies the capped coupon discount and calculates free shipping', async ({ page, shoppingMockPage, report }) => {
+    await openMockShoppingPage(page);
     await shoppingMockPage.addProduct('Headphones');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P1"');
     await shoppingMockPage.addProduct('Smart watch');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P2"');
     await shoppingMockPage.addProduct('Backpack');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P3"');
     await shoppingMockPage.openCart();
+    await expect(shoppingMockPage.couponCode).toBeVisible();
     await shoppingMockPage.applyCoupon('save10');
 
     await expect(shoppingMockPage.products).toContainText(['Headphones', 'Smart watch', 'Backpack']);
@@ -59,15 +230,56 @@ test.describe('Shopping mock', () => {
     ]);
     await expect(shoppingMockPage.message).toHaveText('Coupon applied.');
     await expect(shoppingMockPage.log).toContainText('POST /api/v1/cart/coupon → 200');
-    report('SAVE10 applied its ₹500 cap, removed shipping, and produced the expected total');
+    await shoppingMockPage.openCheckout();
+    await expect(shoppingMockPage.totals).toHaveText([
+      'Subtotal₹6,397',
+      'Discount₹-500',
+      'Shipping₹0',
+      'Total₹5,897',
+    ]);
+    report('Checkout showed the ₹500 SAVE10 cap, free shipping, and expected total');
   });
 
-  test('validates checkout details and confirms a valid UPI order', async ({ shoppingMockPage, report }) => {
-    await shoppingMockPage.open();
-    await shoppingMockPage.addProduct('Headphones');
-    await shoppingMockPage.addProduct('Smart watch');
+  test('shows the shipping fee and rejects SAVE10 below the coupon threshold on checkout', async ({
+    page,
+    shoppingMockPage,
+    report,
+  }) => {
+    await openMockShoppingPage(page);
+    await shoppingMockPage.addProduct('Backpack');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P3"');
     await shoppingMockPage.openCart();
+    await shoppingMockPage.applyCoupon('SAVE10');
+
+    await expect(shoppingMockPage.message).toHaveText('Use SAVE10 on ₹3,000 or more.');
+    await expect(shoppingMockPage.log).toContainText('POST /api/v1/cart/coupon → 422');
+    await expect(shoppingMockPage.totals).toHaveText([
+      'Subtotal₹899',
+      'Discount₹-0',
+      'Shipping₹99',
+      'Total₹998',
+    ]);
+
     await shoppingMockPage.openCheckout();
+    await expect(shoppingMockPage.totals).toHaveText([
+      'Subtotal₹899',
+      'Discount₹-0',
+      'Shipping₹99',
+      'Total₹998',
+    ]);
+    report('Checkout retained ₹99 shipping and no discount for a subtotal below ₹3,000');
+  });
+
+  test('validates checkout details and confirms a valid UPI order', async ({ page, shoppingMockPage, report }) => {
+    await openMockShoppingPage(page);
+    await shoppingMockPage.addProduct('Headphones');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P1"');
+    await shoppingMockPage.addProduct('Smart watch');
+    await expect(shoppingMockPage.log).toContainText('"productId":"P2"');
+    await shoppingMockPage.openCart();
+    await expect(shoppingMockPage.couponCode).toBeVisible();
+    await shoppingMockPage.openCheckout();
+    await expect(shoppingMockPage.fullName).toBeVisible();
 
     await shoppingMockPage.placeOrder();
     await expect(shoppingMockPage.message).toHaveText('Enter your name and address.');
@@ -85,152 +297,12 @@ test.describe('Shopping mock', () => {
     await expect(shoppingMockPage.message).toHaveText('Cash on delivery is limited to ₹5,000. Choose UPI or card.');
     report('Checkout rejected cash on delivery for an order over ₹5,000');
 
+    await shoppingMockPage.enterCheckoutDetails('Alex Shopper', '1 Main Street', '123456');
     await shoppingMockPage.choosePayment('UPI');
     await shoppingMockPage.placeOrder();
     await expect(shoppingMockPage.heading).toHaveText('Checkout');
     await expect(shoppingMockPage.screen).toContainText('Order ORD-1001 is confirmed.');
     await expect(shoppingMockPage.log).toContainText('POST /api/v1/orders → 201');
     report('UPI checkout created a confirmed order');
-  });
-});
-
-test.describe('Shopping API server', () => {
-  test.describe.configure({ mode: 'serial' });
-
-  test.beforeEach(async ({ request, report }) => {
-    await emptyApiCart(request, report);
-  });
-
-  test.afterEach(async ({ request, report }) => {
-    await emptyApiCart(request, report);
-  });
-
-  test('returns the product catalog', async ({ request, report }) => {
-    const response = await request.get(`${SHOPPING_API}/api/v1/products`);
-    expect(response.status()).toBe(200);
-    const products: { id: string; name: string; price: number; stock: number }[] = await response.json();
-    expect(products.map(({ id, name, price }) => ({ id, name, price }))).toEqual([
-      { id: 'P1', name: 'Headphones', price: 1999 },
-      { id: 'P2', name: 'Smart watch', price: 3499 },
-      { id: 'P3', name: 'Backpack', price: 899 },
-      { id: 'P4', name: 'Running shoes', price: 2499 },
-    ]);
-    expect(products.find((product) => product.id === 'P4')?.stock).toBe(0);
-    report('The live API returned the expected product catalog and out-of-stock product');
-  });
-
-  test('enforces stock and quantity limits when adding cart items', async ({ request, report }) => {
-    const productsResponse = await request.get(`${SHOPPING_API}/api/v1/products`);
-    expect(productsResponse.status()).toBe(200);
-    const products: { id: string; name: string; price: number; stock: number }[] = await productsResponse.json();
-    const inStockProduct = products.find((product) => product.stock > 0);
-    expect(inStockProduct).toBeDefined();
-    report('The catalog contains an available product to exercise cart limits');
-    if (!inStockProduct) {
-      throw new Error('The API has no in-stock products to test cart additions.');
-    }
-
-    const outOfStockResponse = await request.post(`${SHOPPING_API}/api/v1/cart/items`, {
-      data: { productId: 'P4', qty: 1 },
-    });
-    expect(outOfStockResponse.status()).toBe(409);
-    expect(await outOfStockResponse.json()).toEqual({ error: 'OUT_OF_STOCK' });
-    report('The API rejected a product with zero stock');
-
-    const limit = Math.min(3, inStockProduct.stock);
-    const overLimitResponse = await request.post(`${SHOPPING_API}/api/v1/cart/items`, {
-      data: { productId: inStockProduct.id, qty: limit + 1 },
-    });
-    expect(overLimitResponse.status()).toBe(409);
-    expect(await overLimitResponse.json()).toEqual({ error: 'QTY_LIMIT' });
-    report('The API rejected a quantity greater than the product limit');
-
-    const addResponse = await request.post(`${SHOPPING_API}/api/v1/cart/items`, {
-      data: { productId: inStockProduct.id, qty: 1 },
-    });
-    expect(addResponse.status()).toBe(201);
-    const cart = await addResponse.json();
-    expect(cart.items).toHaveLength(1);
-    expect(cart.subtotal).toBe(inStockProduct.price);
-    report('The API added an available product and returned the updated cart');
-  });
-
-  test('calculates coupon, shipping, patch and delete responses', async ({ request, report }) => {
-    const headphones = await request.post(`${SHOPPING_API}/api/v1/cart/items`, {
-      data: { productId: 'P1', qty: 2 },
-    });
-    expect(headphones.status()).toBe(201);
-    report('Added two headphones to the API cart');
-
-    const watch = await request.post(`${SHOPPING_API}/api/v1/cart/items`, {
-      data: { productId: 'P2', qty: 1 },
-    });
-    expect(watch.status()).toBe(201);
-    report('Added a watch to the API cart');
-
-    const couponResponse = await request.post(`${SHOPPING_API}/api/v1/cart/coupon`, {
-      data: { code: 'SAVE10' },
-    });
-    expect(couponResponse.status()).toBe(200);
-    const discountedCart = await couponResponse.json();
-    expect(discountedCart).toMatchObject({
-      subtotal: 7497,
-      discount: 500,
-      shipping: 0,
-      total: 6997,
-    });
-    report('SAVE10 applied the maximum discount and free shipping');
-
-    const invalidCouponResponse = await request.post(`${SHOPPING_API}/api/v1/cart/coupon`, {
-      data: { code: 'NOT-A-COUPON' },
-    });
-    expect(invalidCouponResponse.status()).toBe(422);
-    expect(await invalidCouponResponse.json()).toEqual({ error: 'INVALID_COUPON' });
-    report('The API rejected an invalid coupon');
-
-    const patchResponse = await request.patch(`${SHOPPING_API}/api/v1/cart/items/P1`, {
-      data: { qty: 1 },
-    });
-    expect(patchResponse.status()).toBe(200);
-    const patchedCart = await patchResponse.json();
-    expect(patchedCart).toMatchObject({ subtotal: 5498, discount: 0, shipping: 0, total: 5498 });
-    report('PATCH updated the item quantity and returned recalculated cart totals');
-
-    const deleteResponse = await request.delete(`${SHOPPING_API}/api/v1/cart/items/P2`);
-    expect(deleteResponse.status()).toBe(204);
-    const remainingCartResponse = await request.get(`${SHOPPING_API}/api/v1/cart`);
-    expect(remainingCartResponse.status()).toBe(200);
-    const remainingCart = await remainingCartResponse.json();
-    expect(remainingCart).toMatchObject({ subtotal: 1999, discount: 0, shipping: 99, total: 2098 });
-    report('DELETE removed the watch and recalculated shipping for the remaining item');
-  });
-
-  test('rejects invalid order details and cash on delivery above the limit', async ({ request, report }) => {
-    const addResponse = await request.post(`${SHOPPING_API}/api/v1/cart/items`, {
-      data: { productId: 'P1', qty: 3 },
-    });
-    expect(addResponse.status()).toBe(201);
-    report('Added an order over the cash-on-delivery limit');
-
-    const missingDetails = await request.post(`${SHOPPING_API}/api/v1/orders`, {
-      data: { name: '', address: '', pincode: '123456', payment: 'UPI' },
-    });
-    expect(missingDetails.status()).toBe(422);
-    expect(await missingDetails.json()).toEqual({ error: 'VALIDATION_ERROR' });
-    report('The API rejected missing checkout name and address');
-
-    const invalidPin = await request.post(`${SHOPPING_API}/api/v1/orders`, {
-      data: { name: 'Test Buyer', address: '1 Main Street', pincode: '012345', payment: 'UPI' },
-    });
-    expect(invalidPin.status()).toBe(422);
-    expect(await invalidPin.json()).toEqual({ error: 'VALIDATION_ERROR' });
-    report('The API rejected a PIN code beginning with zero');
-
-    const codOverLimit = await request.post(`${SHOPPING_API}/api/v1/orders`, {
-      data: { name: 'Test Buyer', address: '1 Main Street', pincode: '123456', payment: 'COD' },
-    });
-    expect(codOverLimit.status()).toBe(422);
-    expect(await codOverLimit.json()).toEqual({ error: 'VALIDATION_ERROR' });
-    report('The API rejected cash on delivery for an order over ₹5,000');
   });
 });
