@@ -17,6 +17,16 @@ type ShoppingRequestBody = {
   payment?: string;
 };
 
+type ApiExchange = {
+  method: string;
+  url: string;
+  requestBody: string | null;
+  responseStatus: number;
+  responseBody: string | null;
+};
+
+const apiExchangesByPage = new WeakMap<Page, ApiExchange[]>();
+
 const INITIAL_PRODUCTS: Product[] = [
   { id: 'P1', name: 'Headphones', price: 1999, stock: 5 },
   { id: 'P2', name: 'Smart watch', price: 3499, stock: 2 },
@@ -29,6 +39,8 @@ async function mockShoppingApi(page: Page): Promise<void> {
   const cart = new Map<string, number>();
   let couponApplied = false;
   let nextOrderNumber = 1001;
+  const apiExchanges: ApiExchange[] = [];
+  apiExchangesByPage.set(page, apiExchanges);
   const corsHeaders = {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
@@ -53,6 +65,7 @@ async function mockShoppingApi(page: Page): Promise<void> {
     return { items, subtotal, discount, shipping, total: subtotal - discount + shipping };
   };
 
+  // Fulfill shopping API requests here; they never reach the live API server.
   await page.route(`${SHOPPING_API}/api/v1/**`, async (route: Route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -62,6 +75,13 @@ async function mockShoppingApi(page: Page): Promise<void> {
 
     if (method === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: corsHeaders });
+      apiExchanges.push({
+        method,
+        url: request.url(),
+        requestBody: request.postData(),
+        responseStatus: 204,
+        responseBody: null,
+      });
       return;
     }
 
@@ -166,6 +186,13 @@ async function mockShoppingApi(page: Page): Promise<void> {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    apiExchanges.push({
+      method,
+      url: request.url(),
+      requestBody: request.postData(),
+      responseStatus: status,
+      responseBody: body === undefined ? null : JSON.stringify(body),
+    });
   });
 }
 
@@ -175,6 +202,16 @@ async function openMockShoppingPage(page: Page): Promise<void> {
 }
 
 test.describe('Shopping mock', () => {
+  test.afterEach(async ({ page, shoppingMockPage }, testInfo) => {
+    const apiExchanges = apiExchangesByPage.get(page) ?? [];
+    await testInfo.attach('shopping-api-requests-responses.json', {
+      body: JSON.stringify(apiExchanges, null, 2),
+      contentType: 'application/json',
+    });
+    await shoppingMockPage.common.attachScreenshot(testInfo, 'shopping-mock-page');
+    apiExchangesByPage.delete(page);
+  });
+
   test('shows stock status and logs the product-list response', async ({ page, shoppingMockPage, report }) => {
     await openMockShoppingPage(page);
 

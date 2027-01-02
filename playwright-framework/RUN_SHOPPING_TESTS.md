@@ -17,6 +17,38 @@ Open PowerShell in the project root and run:
 npm.cmd test -- tests/shopping-mock.spec.ts
 ```
 
+### What the mock test does0
+
+The HTML page is the real browser UI, but its API is simulated by the Playwright test. When the page sends a request to `http://127.0.0.1:4174/api/v1/...`, the registered Playwright route handles it and returns a controlled response; the request never needs to reach `shopping-api-server.js`.
+
+```text
++----------------------+      opens       +---------------------------+
+| Playwright test      | ----------------> | html\shopping-mock.html   |
+| (shopping-mock.spec) |                   | Real shopping UI in browser|
++----------------------+                   +-------------+-------------+
+          |                                               |
+          | registers route                               | fetch API request
+          v                                               v
++----------------------+      intercepts     +-------------------------+
+| Mock API handler     | <------------------- | http://127.0.0.1:4174   |
+| in the test          |                      | /api/v1/...              |
+|                      |                      +-------------------------+
+| fake catalog, cart,  |      JSON + status
+| coupon and order     | -------------------+
+| responses/state      |                    |
++----------------------+                    v
+          ^                       +---------------------------+
+          |                       | UI renders returned data  |
+          +-----------------------| and user-visible outcomes|
+       Playwright assertions      +---------------------------+
+
+     shopping-api-server.js is not started or contacted
+```
+
+**Why this is useful:** It checks the browser-facing shopping experience—rendering, user interactions, request shapes, and handling of success and error responses—without needing a running backend, network availability, or mutable server data. The test controls responses and mock state, so scenarios such as out-of-stock products, invalid coupons, and checkout validation can be repeated reliably and quickly.
+
+**What it does not prove:** The mock handler is a test double. It cannot confirm that the real server implements the same rules, routes, persistence, or response formats. Run the live API tests as well when you need to verify the UI and actual backend work together.
+
 ## Run the live API integration tests (API server required)
 
 These tests in `tests\shopping-api.spec.ts` send real requests to `http://127.0.0.1:4174`.
